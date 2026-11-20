@@ -30,22 +30,25 @@ const REDUCED_MOTION = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /* Balance numbers live here so tuning never means hunting through the code. */
 const TUNING = {
-  speedBase: 150, speedPerLevel: 24, speedPerBlock: 3, speedCap: 560,     // block speed in logical px per second
-  rushSpeed: 1.2, pulseDepth: 0.35,                                       // twist strengths
+  speedBase: 150, speedPerLevel: 24, speedCurve: 0.8, speedPerBlock: 3, speedCap: 760,   // block speed in logical px per second; speedCurve makes it climb faster at higher levels
+  rushSpeed: 1.2, pulseDepth: 0.35, windPush: 0.3,                        // twist strengths
+  perfectBase: 5, perfectPerSpeed: 0.009,                                 // a drop is perfect within this many px, a little wider when the block is faster
   widthBonus: 14, rushWidthBonus: 28,                                     // width given back at each level-up
   regrow: 8, regrowStreak: 3,                                             // a streak of 3+ perfects regrows the block by 8
   brittleCut: 0.06,                                                       // Brittle levels: a chop shaves 6% more off
   medalSilver: 6, medalGold: 9,                                           // perfect drops needed (out of 10) for each medal
-  saveStreak: 10,                                                         // perfect streak that earns a second chance
+  saveStreak: 6,                                                          // perfect streak that earns a second chance
   checkpointEvery: 5                                                      // every 5th level becomes a checkpoint
 };
 const MODIFIERS = [                                   // level twists: the first match wins, so a level has at most one
   { name: 'Rush',    every: 5, note: 'Faster, with a bigger width bonus' },
   { name: 'Pulse',   every: 3, note: 'Speed rises and falls' },
-  { name: 'Brittle', every: 7, note: 'Chops cost extra width' }
+  { name: 'Brittle', every: 7, note: 'Chops cost extra width' },
+  { name: 'Wind',    every: 4, note: 'The block speeds up one way' }
 ];
 const modifierOf = lv => MODIFIERS.find(m => lv % m.every === 0)?.name || '';
-const activeModifier = lv => (save.variant === 'zen' ? '' : modifierOf(lv));   // Zen has no level twists
+const activeModifier = lv => (G.daily ? G.daily.twists[lv] || '' : save.variant === 'zen' ? '' : modifierOf(lv));   // Zen has no twists; a daily run has its own
+const windDir = lv => ((Math.imul(lv, 2654435761) >>> 16) & 1 ? 1 : -1) * (G.daily ? G.daily.wind : 1);          // which way the wind blows on a Wind level
 const modifierNote = name => MODIFIERS.find(m => m.name === name).note;
 const medalFor = perfects => (perfects >= TUNING.medalGold ? 3 : perfects >= TUNING.medalSilver ? 2 : 1);
 
@@ -103,17 +106,30 @@ function paletteAt(h) {                                  // block colours: the n
 /* ---------- save data ---------- */
 const SAVE_DEFAULTS = {                               // also the list of fields a restored backup may set
   best: 0, bestZen: 0, bestHard: 0, level: 1, blocks: 0, games: 0, drops: 0, perfects: 0, streak: 0, checkpoint: 1,
-  sound: true, vibrate: true, set: 'auto', variant: 'classic', installHidden: false, medals: {}
+  sound: true, vibrate: true, set: 'auto', variant: 'classic', installHidden: false, medals: {}, daily: { last: '', streak: 0, longest: 0, days: [], today: '', best: 0, games: 0 }
 };
-const save = { ...SAVE_DEFAULTS, medals: {} };
-try { Object.assign(save, JSON.parse(localStorage.getItem('sr-save') || '{}')); } catch {}
+function sanitizeSave(data) {                         // keeps only known fields of the right type, so odd or old saved data can never break the game
+  const out = {};
+  if (!data || typeof data !== 'object') return out;
+  for (const key in SAVE_DEFAULTS) if (typeof data[key] === typeof SAVE_DEFAULTS[key] && data[key] !== null) out[key] = data[key];
+  for (const key in out) if (typeof out[key] === 'number' && !Number.isFinite(out[key])) delete out[key];
+  out.medals = Object.fromEntries(Object.entries(out.medals || {}).filter(([k, v]) => Number.isInteger(+k) && [1, 2, 3].includes(v)));
+  if (out.variant && !(out.variant in MODES)) delete out.variant;
+  const daily = { ...SAVE_DEFAULTS.daily }, src = out.daily || {};
+  for (const k in daily) if (typeof src[k] === typeof daily[k] && src[k] !== null) daily[k] = src[k];
+  daily.days = (Array.isArray(daily.days) ? daily.days : []).filter(x => typeof x === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(x)).slice(-21);
+  out.daily = daily;
+  return out;
+}
+const save = { ...SAVE_DEFAULTS, medals: {}, daily: { ...SAVE_DEFAULTS.daily, days: [] } };
+try { Object.assign(save, sanitizeSave(JSON.parse(localStorage.getItem('sr-save') || '{}'))); } catch {}
 const persist = () => { try { localStorage.setItem('sr-save', JSON.stringify(save)); } catch {} };
 
 /* ---------- page elements ---------- */
 const $ = id => document.getElementById(id);
 const ui = {
   cv: $('cv'), score: $('score'), level: $('lvt'), saveDot: $('savedot'), bar: $('barf'), pop: $('pop'),
-  banner: $('banner'), bannerTitle: $('bt'), bannerNote: $('bs'), bannerMedal: $('bm'), bannerCp: $('bc'), records: $('rec'), modeNote: $('modenote'),
+  bestLbl: $('bestlbl'), banner: $('banner'), bannerTitle: $('bt'), bannerNote: $('bs'), bannerMedal: $('bm'), bannerCp: $('bc'), records: $('rec'), modeNote: $('modenote'),
   finalScore: $('fs'), newBest: $('nb'), stat: $('stat'), finalBest: $('fb'), share: $('share'),
   pauseBtn: $('pausebtn'), resume: $('resume'), endRun: $('endrun'), pauseStat: $('pstat')
 };
@@ -161,7 +177,7 @@ const G = {
   mode: 'title',                       // 'title' | 'play' | 'over'
   blocks: [], mover: null, debris: [], sparks: [],
   score: 0, combo: 0, perfects: 0, clock: 0, cam: 0, shake: 0, newBest: false, landT: 1, hold: 0,
-  saves: 0, levelPerfects: 0, medalsRun: 0, startLevel: 1, drops: 0, bestStreak: 0,
+  saves: 0, levelPerfects: 0, medalsRun: 0, startLevel: 1, drops: 0, bestStreak: 0, daily: null,   // daily = the day's run while one is being played
   sky: 0, skyNow: null                  // sky = the height (in blocks) the background has drifted to; it eases toward the score
 };
 const V = { S: 1, H: MIN_H, ox: 0 };                 // canvas scale, logical height, left offset that centres the field
@@ -199,14 +215,16 @@ const syncMeta = () => document.querySelector('meta[name=theme-color]')?.setAttr
 
 /* ---------- rules ---------- */
 function speed() {
-  if (save.variant === 'zen') return TUNING.speedBase * 1.15;   // Zen: a calm, constant pace
+  if (save.variant === 'zen' && !G.daily) return TUNING.speedBase * 1.15;   // Zen: a calm, constant pace
   const lv = level(), mod = activeModifier(lv);
-  let s = TUNING.speedBase + (lv - 1) * TUNING.speedPerLevel + (G.score % LEVEL_LEN) * TUNING.speedPerBlock;
+  const L = lv - 1;
+  let s = TUNING.speedBase + L * TUNING.speedPerLevel + L * L * TUNING.speedCurve + (G.score % LEVEL_LEN) * TUNING.speedPerBlock;
   if (mod === 'Rush') s *= TUNING.rushSpeed;
   if (mod === 'Pulse') s *= 1 + TUNING.pulseDepth * Math.sin(G.clock * 3);
+  if (G.daily) s *= G.daily.speed;
   return Math.min(s, TUNING.speedCap);
 }
-const perfectTolerance = () => 4 + speed() / 60;      // logical px; grows with speed so fast levels stay fair
+const perfectTolerance = () => TUNING.perfectBase + speed() * TUNING.perfectPerSpeed;   // logical px; grows with speed so fast levels stay fair
 
 function blockLook(n, height) {                       // colour (and shine) of the n-th block, from the chosen colour set
   const set = activeSet();
@@ -220,7 +238,8 @@ function spawnMover() {
 
 function syncHud() {
   ui.score.textContent = G.score;
-  ui.level.textContent = 'Level ' + level();
+  const mod = activeModifier(level());
+  ui.level.textContent = (G.daily ? 'Daily level ' : 'Level ') + level() + (mod ? ', ' + mod : '');
   ui.bar.style.width = (G.score % LEVEL_LEN) * 100 / LEVEL_LEN + '%';
   ui.saveDot.hidden = G.saves < 1;                    // a small ring appears while a second chance is held
 }
@@ -244,7 +263,7 @@ function syncRecords() {                              // the title label and che
 }
 
 function reset({ decor = false } = {}) {
-  const baseW = save.variant === 'hard' ? HARD_START_W : MAX_W;
+  const baseW = G.daily ? G.daily.startW : save.variant === 'hard' ? HARD_START_W : MAX_W;
   Object.assign(G, {
     blocks: [{ x: (W - baseW) / 2, w: baseW, ...blockLook(0, 0) }],
     debris: [], sparks: [], score: 0, combo: 0, perfects: 0, clock: 0, cam: 0, shake: 0, newBest: false, landT: 1, hold: 0,
@@ -259,8 +278,8 @@ function reset({ decor = false } = {}) {
   spawnMover(); syncHud();
 }
 
-function start(fromLevel = 1) {                      // fromLevel > 1 is a checkpoint run
-  sound.unlock(); reset(); setMode('play'); syncMeta();
+function start(fromLevel = 1, daily = null) {         // fromLevel > 1 is a checkpoint run; daily is the day's run from dailyFor()
+  sound.unlock(); G.daily = daily; reset(); setMode('play'); syncMeta();
   const lv = PRACTICE ? PRACTICE_LEVEL : fromLevel;   // ?level=N previews a level and never touches your records
   G.startLevel = lv;
   if (lv > 1) { G.score = (lv - 1) * LEVEL_LEN; G.sky = G.score; spawnMover(); syncHud(); }
@@ -278,10 +297,20 @@ function resume() {
   setMode('play'); G.hold = RESUME_HOLD;
 }
 
-function end({ quit = false } = {}) {                 // quit = the player chose to end the run from the pause screen
-  setMode('over');
-  G.shake = REDUCED_MOTION || quit ? 0 : 14;
-  if (!quit) { buzz([40, 40, 80]); sound.fail(); }
+function recordDaily() {                              // only today's run counts; an older challenge link is just for fun
+  const d = save.daily, today = todayUTC();
+  if (d.today !== today) { d.today = today; d.best = 0; }
+  const improved = G.score > d.best;
+  d.best = Math.max(d.best, G.score); d.games++;
+  if (d.last !== today) {
+    d.streak = d.last === yesterdayOf(today) ? d.streak + 1 : 1;
+    d.last = today; d.days = [...d.days, today].slice(-21); d.longest = Math.max(d.longest, d.streak);
+  }
+  return improved;
+}
+
+function endRun() {                                   // records for a normal run
+  ui.bestLbl.textContent = 'Best';
   const fromStart = G.startLevel === 1;              // checkpoint runs count toward best level and medals, not best score
   const key = bestKey(), ranked = save.variant !== 'zen';   // Zen runs only have their own best score
   G.newBest = !PRACTICE && fromStart && G.score > save[key];
@@ -296,6 +325,24 @@ function end({ quit = false } = {}) {                 // quit = the player chose
   ui.newBest.textContent = G.newBest ? 'New best!' : '';
   const medals = G.medalsRun ? `, ${G.medalsRun} ${G.medalsRun === 1 ? 'medal' : 'medals'}` : '';
   ui.stat.textContent = `Level ${level()}, ${G.perfects} perfect ${G.perfects === 1 ? 'drop' : 'drops'}${medals}`;
+}
+
+function endDaily() {                                 // a daily run keeps its own best and streak, and never touches your other records
+  const scored = !PRACTICE && G.daily.date === todayUTC(), beat = G.daily.beat;
+  const improved = scored && recordDaily();
+  if (scored) persist();
+  ui.bestLbl.textContent = scored ? 'Best today' : 'This run';
+  ui.finalScore.textContent = G.score; ui.finalBest.textContent = scored ? save.daily.best : G.score;
+  ui.newBest.textContent = improved ? 'New best today!' : !beat ? '' : G.score > beat ? 'You beat the challenge!' : `Beat ${beat} to win`;
+  ui.stat.textContent = `Daily run, level ${level()}, ${G.perfects} perfect ${G.perfects === 1 ? 'drop' : 'drops'}`;
+  document.querySelectorAll('#over .cp').forEach(el => (el.hidden = true));
+}
+
+function end({ quit = false } = {}) {                 // quit = the player chose to end the run from the pause screen
+  setMode('over');
+  G.shake = REDUCED_MOTION || quit ? 0 : 14;
+  if (!quit) { buzz([40, 40, 80]); sound.fail(); }
+  if (G.daily) endDaily(); else endRun();
   ui.share.textContent = 'Share score';
   setTimeout(() => { if (G.mode === 'over') document.body.classList.add('show-over'); }, quit ? 0 : 600);   // let the falling block land first
 }
@@ -344,7 +391,7 @@ function levelUp() {
   const w = Math.min(MAX_W, t.w + (mod === 'Rush' ? TUNING.rushWidthBonus : TUNING.widthBonus));   // reward: a wider tower
   t.x = Math.min(Math.max(0, t.x - (w - t.w) / 2), W - w); t.w = w;
   const medal = medalFor(G.levelPerfects);            // medal for the level just finished, from its perfect drops
-  const ranked = !PRACTICE && save.variant !== 'zen';   // practice and Zen runs never count toward your records
+  const ranked = !PRACTICE && !G.daily && save.variant !== 'zen';   // practice, daily and Zen runs never count toward your records
   if (ranked) G.medalsRun += medal;
   G.levelPerfects = 0;
   const before = unlockedIds(), checkpoint = ranked && lv % TUNING.checkpointEvery === 0 && lv > save.checkpoint;
@@ -359,7 +406,7 @@ function levelUp() {
   sound.levelUp(); buzz([20, 30, 20]);
   ui.bannerTitle.textContent = 'Level ' + lv;
   ui.bannerNote.textContent = mod ? `${mod}: ${modifierNote(mod)}` : G.skyNow.name;
-  if (save.variant === 'zen') ui.bannerMedal.replaceChildren();
+  if (save.variant === 'zen' || G.daily) ui.bannerMedal.replaceChildren();
   else {
     const label = document.createElement('span'), dots = document.createElement('span');
     label.textContent = `Level ${done} medal`; dots.className = 'dots';
@@ -380,7 +427,8 @@ function update(dt) {
   G.clock += dt; G.landT += dt; G.hold = Math.max(0, G.hold - dt);
   if (G.mode === 'play' && G.hold === 0) {
     const m = G.mover;
-    m.x += m.dir * speed() * dt;
+    const lv = level(), wind = activeModifier(lv) === 'Wind' ? 1 + TUNING.windPush * (m.dir === windDir(lv) ? 1 : -1) : 1;   // Wind: faster one way, slower the other
+    m.x += m.dir * speed() * wind * dt;
     if (m.x < 0) { m.x = 0; m.dir = 1; } else if (m.x + m.w > W) { m.x = W - m.w; m.dir = -1; }
   }
   G.cam += (Math.max(0, G.blocks.length - VIEW_ROWS) - G.cam) * Math.min(1, dt * 5);
@@ -467,13 +515,32 @@ function drawBlock(x, y, w, col, squash = 1, shine = false, seed = 0) {   // squ
   ctx.restore();
 }
 
+function swayOf(i, last) {                            // on Wind levels the older blocks sway a little; the top of the tower stays still
+  if (REDUCED_MOTION || activeModifier(level()) !== 'Wind') return 0;
+  return Math.sin(G.clock * 1.4 + i * 0.5) * 4 * Math.min(1, Math.max(0, (last - i - 2) / 6));
+}
+
+function drawWindStreaks() {                          // faint streaks drift across the screen the way the wind blows
+  const lv = level();
+  if (REDUCED_MOTION || activeModifier(lv) !== 'Wind') return;
+  const w = ui.cv.width, h = ui.cv.height, dir = windDir(lv), ink = inkFor(mixArr(G.skyNow.top, G.skyNow.bot, 0.5));
+  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.strokeStyle = `rgb(${ink})`; ctx.lineWidth = 2 * V.S; ctx.lineCap = 'round'; ctx.globalAlpha = 0.3;
+  for (let i = 0; i < 6; i++) {
+    const len = (60 + (i * 37) % 50) * V.S, span = w + 2 * len, y = h * (0.28 + i * 0.075);
+    const x = ((((G.clock * 150 * dir + i * 97) * V.S) % span) + span) % span - len;
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + len * dir, y); ctx.stroke();
+  }
+  ctx.restore();
+}
+
 function render() {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  drawSky();
+  drawSky(); drawWindStreaks();
   const jx = (Math.random() - 0.5) * G.shake, jy = (Math.random() - 0.5) * G.shake;
   ctx.setTransform(V.S, 0, 0, V.S, (V.ox + jx) * V.S, jy * V.S);
   const last = G.blocks.length - 1;
-  G.blocks.forEach((b, i) => drawBlock(b.x, rowY(i), b.w, b.col, i === last ? landSquash() : 1, b.shine, i));
+  G.blocks.forEach((b, i) => drawBlock(b.x + swayOf(i, last), rowY(i), b.w, b.col, i === last ? landSquash() : 1, b.shine, i));
   if (G.mode === 'play') drawBlock(G.mover.x, rowY(G.blocks.length), G.mover.w, G.mover.col, 1, G.mover.shine, 99);
   for (const d of G.debris) drawBlock(d.x, rowY(d.row) + d.drop, d.w, d.col, 1, d.shine, 7);
   for (const s of G.sparks) { ctx.globalAlpha = Math.min(1, s.life * 2); ctx.fillStyle = s.col; ctx.fillRect(s.x, s.y, 4, 4); }
@@ -491,7 +558,8 @@ ui.pauseBtn.addEventListener('click', pause);
 ui.resume.addEventListener('click', resume);
 ui.endRun.addEventListener('click', () => end({ quit: true }));
 $('title').addEventListener('click', e => { if (!e.target.closest('.toggle, .pill, .seg, .strip')) start(); });
-$('again').addEventListener('click', () => start());
+$('again').addEventListener('click', () => start(1, G.daily));    // a daily run repeats the same daily run
+$('menu').addEventListener('click', () => { G.daily = null; setMode('title'); reset({ decor: true }); syncRecords(); syncDailyPill(); });
 document.querySelectorAll('.cp').forEach(el => el.addEventListener('click', () => start(save.checkpoint)));
 
 /* settings: the same toggle buttons appear on the title and pause screens */
@@ -513,10 +581,13 @@ document.querySelectorAll('.toggle').forEach(el => el.addEventListener('click', 
 addEventListener('resize', fit);
 
 let lastTime = 0;
+const STEP = 1 / 240;                                 // the game advances in fixed steps, so a run plays out the same on every phone
+let acc = 0;
 function frame(now) {
-  const dt = Math.min((now - lastTime) / 1000, 0.05);   // capped so a backgrounded tab never causes a jump
+  acc = Math.min(acc + (now - lastTime) / 1000, 0.1);   // capped so a backgrounded tab never causes a jump
   lastTime = now;
-  update(dt); render();
+  while (acc >= STEP) { update(STEP); acc -= STEP; }
+  render();
   requestAnimationFrame(frame);
 }
 

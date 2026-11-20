@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.5.1
+- Balance pass, tuned with simulated runs at five skill levels: the block speeds up faster at higher levels and tops out higher (760), the perfect window is a little tighter at speed, so experts now eventually lose instead of playing forever.
+- A second chance is earned by a streak of 6 perfect drops (was 10), so casual players meet it too.
+- Easier unlocks: Night at level 10 (was 12), Deep night at 13 (was 16), Bronze at 6 medals (was 15), Silver at 14 (was 40), Shiny gold at 3 medals on 6 levels (was 10).
+- Every balance number, including the perfect window and the speed curve, is in the `TUNING` table.
+
+## 1.5
+- Daily challenge: one shared run per UTC day (starting width, pace and level twists come from the date), with a streak, your best today, and "Challenge a friend" links. Opening a friend's link plays their day's run.
+- Wind twist: on Wind levels the block speeds up one way and slows the other; faint streaks and a swaying tower show it.
+- The HUD now names the level's twist ("Level 16, Wind").
+- The game now advances in fixed steps, so a run plays out the same on every phone.
+- A Menu button on the game-over card returns to the title screen.
+
 ## 1.4
 - Colour sets that unlock through play (levels reached and medals collected), picked from the title screen. Auto follows the sky; Bronze, Silver and Shiny gold are metallic sets with a moving glint. `UNLOCK_ALL` in `sets.js` opens everything.
 - Modes: Classic, Zen (constant speed, no twists, its own best score) and Hard (starts narrow).

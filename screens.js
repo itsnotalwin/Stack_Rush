@@ -86,13 +86,10 @@ function decodeSave(code) {
   if (typeof data !== 'object' || data === null) throw new Error('bad shape');
   return data;
 }
-function syncAll() { syncSettings(); syncVariant(); syncInstall(); if (G.mode === 'title') reset({ decor: true }); }
-function restoreSave(code) {                          // only known fields of the right type are accepted
-  const data = decodeSave(code.trim()), next = {};
-  for (const key in SAVE_DEFAULTS) if (typeof data[key] === typeof SAVE_DEFAULTS[key]) next[key] = data[key];
-  next.medals = Object.fromEntries(Object.entries(data.medals || {}).filter(([k, v]) => Number.isInteger(+k) && [1, 2, 3].includes(v)));
-  if (!(next.variant in MODES)) next.variant = 'classic';
-  Object.assign(save, next); persist(); syncAll(); renderStats();
+function syncAll() { syncSettings(); syncVariant(); syncInstall(); syncDailyPill(); if (G.mode === 'title') reset({ decor: true }); }
+function restoreSave(code) {                          // the same cleaning as loading a save: only known fields of the right type are accepted
+  Object.assign(save, sanitizeSave(decodeSave(code.trim())));
+  persist(); syncAll(); renderStats();
 }
 $('copycode').addEventListener('click', async () => {
   try { await navigator.clipboard.writeText(encodeSave()); flashText($('copycode'), 'Copied!', 'Copy save code'); }
@@ -106,10 +103,11 @@ $('restorecode').addEventListener('click', () => {
 });
 
 /* ---------- sharing ---------- */
-const shareText = () => `I stacked ${G.score} blocks (level ${level()}) in Stack Rush!`;
+const shareUrl = () => (G.daily ? `${gameUrl()}?daily=${G.daily.date.replace(/-/g, '')}&beat=${G.score}` : gameUrl());
+const shareText = () => (G.daily ? `I scored ${G.score} on the Stack Rush daily run. Can you beat it?` : `I stacked ${G.score} blocks (level ${level()}) in Stack Rush!`);
 function openShare() {
   const sky = skyAt(G.score), mid = mixArr(sky.top, sky.bot, 0.5);
-  const label = save.variant === 'zen' ? 'Zen mode' : `Level ${level()}${G.medalsRun ? `, ${G.medalsRun} ${G.medalsRun === 1 ? 'medal' : 'medals'}` : ''}`;
+  const label = G.daily ? 'Daily challenge' : save.variant === 'zen' ? 'Zen mode' : `Level ${level()}${G.medalsRun ? `, ${G.medalsRun} ${G.medalsRun === 1 ? 'medal' : 'medals'}` : ''}`;
   drawShareCard($('sharecv'), { score: G.score, label, blocks: G.blocks.slice(-5), top: sky.top.map(Math.round), bot: sky.bot.map(Math.round), ink: toHex(inkFor(mid)) });
   openPanel('share');
 }
@@ -117,7 +115,7 @@ ui.share.addEventListener('click', openShare);
 const cardBlob = () => new Promise(res => $('sharecv').toBlob(res, 'image/png'));
 $('sharego').addEventListener('click', async () => {
   const file = new File([await cardBlob()], 'stack-rush-score.png', { type: 'image/png' });
-  const data = { title: 'Stack Rush', text: shareText(), url: gameUrl() };
+  const data = { title: 'Stack Rush', text: shareText(), url: shareUrl() };
   try {
     if (navigator.canShare?.({ files: [file] })) await navigator.share({ ...data, files: [file] });
     else if (navigator.share) await navigator.share(data);
@@ -130,7 +128,7 @@ $('shareimg').addEventListener('click', async () => {
   setTimeout(() => URL.revokeObjectURL(url), 4000);
 });
 $('sharecopy').addEventListener('click', async () => {
-  try { await navigator.clipboard.writeText(`${shareText()} ${gameUrl()}`); flashText($('sharecopy'), 'Copied!', 'Copy link'); } catch {}
+  try { await navigator.clipboard.writeText(`${shareText()} ${shareUrl()}`); flashText($('sharecopy'), 'Copied!', 'Copy link'); } catch {}
 });
 
 /* ---------- install strip and update notice ---------- */
@@ -165,4 +163,41 @@ function registerWorker() {
 addEventListener('load', registerWorker);
 $('reloadbtn').addEventListener('click', () => location.reload());
 
-syncVariant(); syncInstall();
+/* ---------- daily challenge ---------- */
+const formatDate = date => new Date(date + 'T00:00:00Z').toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
+const syncDailyPill = () => $('openDaily').classList.toggle('new', save.daily.last !== todayUTC());   // a dot until you have played today
+let dailyView = { date: todayUTC(), beat: null };
+function renderDaily() {
+  const { date, beat } = dailyView, today = todayUTC(), d = save.daily, isToday = date === today, run = dailyFor(date);
+  $('dailydate').textContent = isToday ? formatDate(date) : `Challenge run from ${formatDate(date)}`;
+  $('dailybeat').textContent = beat ? `A friend scored ${beat}. Can you beat it?` : '';
+  $('streaknum').textContent = d.last === today || d.last === yesterdayOf(today) ? d.streak : 0;
+  const week = $('week'); week.replaceChildren();
+  weekOf(today).forEach((day, i) => {
+    const played = d.days.includes(day), dot = make('i', [played ? 'on' : '', day === today ? 'today' : ''].join(' ').trim());
+    const cell = make('span'); cell.append(dot, document.createTextNode('MTWTFSS'[i])); week.append(cell);
+  });
+  $('dailyfacts').replaceChildren(...dailyFacts(run).map(t => make('li', '', t)));
+  $('dbest').textContent = d.today === today ? d.best : 0; $('dlong').textContent = d.longest;
+  $('dailyplay').textContent = isToday ? 'Play today’s run' : 'Play this run';
+  $('dailychallenge').hidden = !isToday;
+}
+function openDaily(date = todayUTC(), beat = null) { dailyView = { date, beat }; renderDaily(); openPanel('daily'); }
+$('openDaily').addEventListener('click', () => openDaily());
+$('dailyplay').addEventListener('click', () => { closePanel('daily'); start(1, { ...dailyFor(dailyView.date), beat: dailyView.beat }); });
+$('dailychallenge').addEventListener('click', async () => {
+  const d = save.daily, best = d.today === todayUTC() ? d.best : 0;
+  const url = `${gameUrl()}?daily=${todayUTC().replace(/-/g, '')}${best ? '&beat=' + best : ''}`;
+  const text = best ? `I scored ${best} on today's Stack Rush daily run. Can you beat it?` : "Try today's Stack Rush daily run!";
+  try {
+    if (navigator.share) await navigator.share({ title: 'Stack Rush', text, url });
+    else { await navigator.clipboard.writeText(`${text} ${url}`); flashText($('dailychallenge'), 'Link copied', 'Challenge a friend'); }
+  } catch {}
+});
+const query = new URLSearchParams(location.search), challenge = query.get('daily');   // a friend's link: ?daily=YYYYMMDD&beat=N
+if (challenge && /^\d{8}$/.test(challenge)) {
+  const date = `${challenge.slice(0, 4)}-${challenge.slice(4, 6)}-${challenge.slice(6)}`, beat = Number(query.get('beat'));
+  if (validDate(date)) openDaily(date, beat > 0 ? beat : null);
+}
+
+syncVariant(); syncInstall(); syncDailyPill();

@@ -52,6 +52,7 @@
       <button class="pill alt" id="openSets">Colour sets</button>
       <button class="pill alt" id="openStats">Stats</button>
     </div>
+    <div class="toggles"><button class="pill alt" id="openDaily">Daily challenge</button></div>
     <div class="toggles"><button class="pill alt cp" hidden></button></div>
   </div>
   <div class="bot">
@@ -66,10 +67,11 @@
     <div id="fs">0</div>
     <p id="nb"></p>
     <p class="lbl" id="stat"></p>
-    <p class="lbl">Best: <b id="fb">0</b></p>
+    <p class="lbl"><span id="bestlbl">Best</span>: <b id="fb">0</b></p>
     <button id="again">Play again</button>
     <button class="alt cp" hidden></button>
     <button id="share" class="alt">Share score</button>
+    <button id="menu" class="link">Menu</button>
   </div>
 </section>
 
@@ -92,6 +94,26 @@
   <p class="sub left">Pick the blocks you build with. Reach new levels and collect medals to unlock more.</p>
   <div class="scroll"><div id="setgrid" class="setgrid"></div></div>
   <button data-close="sets">Done</button>
+</section>
+
+<section id="daily" class="screen panel">
+  <button class="pill alt back" data-close="daily">Back</button>
+  <h2>Daily challenge</h2>
+  <p class="sub left strong" id="dailydate"></p>
+  <div class="scroll">
+    <p id="dailybeat"></p>
+    <div class="card2">
+      <div class="streakrow"><b id="streaknum">0</b><span>day streak</span></div>
+      <div id="week" class="week"></div>
+    </div>
+    <div class="card2">
+      <b>Today’s run</b>
+      <ul id="dailyfacts" class="facts"></ul>
+      <div class="pair"><div><b id="dbest">0</b><span>Your best today</span></div><div><b id="dlong">0</b><span>Longest streak</span></div></div>
+    </div>
+  </div>
+  <button id="dailyplay">Play today’s run</button>
+  <button class="alt" id="dailychallenge">Challenge a friend</button>
 </section>
 
 <section id="stats" class="screen panel">
@@ -123,6 +145,7 @@
 
 <script src="sets.js"></script>
 <script src="share.js"></script>
+<script src="daily.js"></script>
 <script src="game.js"></script>
 <script src="screens.js"></script>
 </body>
