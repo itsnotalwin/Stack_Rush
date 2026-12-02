@@ -138,11 +138,25 @@ body.show-daily #daily { display: flex; }
 #dailybeat { margin: 0 0 12px; font-weight: 700; color: var(--acc); }
 #dailybeat:empty { display: none; }
 
+/* first-run tutorial */
+#coach { display: none; position: fixed; left: 24px; right: 24px; top: calc(env(safe-area-inset-top, 0px) + 190px); z-index: 3; max-width: 342px; margin: 0 auto; padding: 14px 16px 4px; border: 2px solid var(--ink); border-radius: 16px; background: var(--bg); pointer-events: none; }
+body[data-mode=play] #coach { display: block; }
+#coachtext { margin: 0; font-size: 16px; font-weight: 700; line-height: 1.35; }
+.coachbar { display: flex; align-items: center; justify-content: space-between; margin-top: 2px; }
+.steps { flex: none; white-space: nowrap; }
+.steps i { display: inline-block; width: 10px; height: 10px; margin-right: 6px; border: 2px solid var(--ink); border-radius: 50%; }
+.steps i.on { background: var(--ink); }
+#coachskip { pointer-events: auto; width: auto; max-width: none; padding: 0 6px; }
+#coach:not([hidden]) ~ #hint { opacity: 0; }
+.botrow { display: flex; align-items: center; justify-content: center; gap: 14px; width: 100%; }
+.botrow .link { width: auto; max-width: none; padding: 0 6px; }
+
 /* short screens: tighten the title so everything fits above the Start button */
 @media (max-height: 740px) {
   .screen { padding-top: calc(env(safe-area-inset-top, 0px) + 24px); }
   .screen h1 { font-size: 46px; margin: 8px 0; }
   #title .sub { display: none; }
+  #title .bot .lbl { display: none; }
   .modes { margin-top: 12px; }
   .toggles { margin-top: 8px; }
   body.has-install #title { padding-top: calc(env(safe-area-inset-top, 0px) + 88px); }
