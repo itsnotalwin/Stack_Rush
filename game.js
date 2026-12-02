@@ -106,7 +106,7 @@ function paletteAt(h) {                                  // block colours: the n
 /* ---------- save data ---------- */
 const SAVE_DEFAULTS = {                               // also the list of fields a restored backup may set
   best: 0, bestZen: 0, bestHard: 0, level: 1, blocks: 0, games: 0, drops: 0, perfects: 0, streak: 0, checkpoint: 1,
-  sound: true, vibrate: true, set: 'auto', variant: 'classic', installHidden: false, medals: {}, daily: { last: '', streak: 0, longest: 0, days: [], today: '', best: 0, games: 0 }
+  sound: true, vibrate: true, set: 'auto', variant: 'classic', installHidden: false, tutorial: false, medals: {}, daily: { last: '', streak: 0, longest: 0, days: [], today: '', best: 0, games: 0 }
 };
 function sanitizeSave(data) {                         // keeps only known fields of the right type, so odd or old saved data can never break the game
   const out = {};
@@ -129,7 +129,7 @@ const persist = () => { try { localStorage.setItem('sr-save', JSON.stringify(sav
 const $ = id => document.getElementById(id);
 const ui = {
   cv: $('cv'), score: $('score'), level: $('lvt'), saveDot: $('savedot'), bar: $('barf'), pop: $('pop'),
-  bestLbl: $('bestlbl'), banner: $('banner'), bannerTitle: $('bt'), bannerNote: $('bs'), bannerMedal: $('bm'), bannerCp: $('bc'), records: $('rec'), modeNote: $('modenote'),
+  coach: $('coach'), coachText: $('coachtext'), coachSkip: $('coachskip'), bestLbl: $('bestlbl'), banner: $('banner'), bannerTitle: $('bt'), bannerNote: $('bs'), bannerMedal: $('bm'), bannerCp: $('bc'), records: $('rec'), modeNote: $('modenote'),
   finalScore: $('fs'), newBest: $('nb'), stat: $('stat'), finalBest: $('fb'), share: $('share'),
   pauseBtn: $('pausebtn'), resume: $('resume'), endRun: $('endrun'), pauseStat: $('pstat')
 };
@@ -177,7 +177,7 @@ const G = {
   mode: 'title',                       // 'title' | 'play' | 'over'
   blocks: [], mover: null, debris: [], sparks: [],
   score: 0, combo: 0, perfects: 0, clock: 0, cam: 0, shake: 0, newBest: false, landT: 1, hold: 0,
-  saves: 0, levelPerfects: 0, medalsRun: 0, startLevel: 1, drops: 0, bestStreak: 0, daily: null,   // daily = the day's run while one is being played
+  saves: 0, levelPerfects: 0, medalsRun: 0, startLevel: 1, drops: 0, bestStreak: 0, daily: null, tutor: null,   // daily = the day's run while one is being played; tutor = the guided first run
   sky: 0, skyNow: null                  // sky = the height (in blocks) the background has drifted to; it eases toward the score
 };
 const V = { S: 1, H: MIN_H, ox: 0 };                 // canvas scale, logical height, left offset that centres the field
@@ -267,7 +267,7 @@ function reset({ decor = false } = {}) {
   Object.assign(G, {
     blocks: [{ x: (W - baseW) / 2, w: baseW, ...blockLook(0, 0) }],
     debris: [], sparks: [], score: 0, combo: 0, perfects: 0, clock: 0, cam: 0, shake: 0, newBest: false, landT: 1, hold: 0,
-    saves: 0, levelPerfects: 0, medalsRun: 0, startLevel: 1, drops: 0, bestStreak: 0
+    saves: 0, levelPerfects: 0, medalsRun: 0, startLevel: 1, drops: 0, bestStreak: 0, tutor: null
   });
   if (decor) {                                        // a small leaning tower behind the title screen
     for (let i = 1; i < 5; i++) {
@@ -278,12 +278,39 @@ function reset({ decor = false } = {}) {
   spawnMover(); syncHud();
 }
 
-function start(fromLevel = 1, daily = null) {         // fromLevel > 1 is a checkpoint run; daily is the day's run from dailyFor()
+/* ---------- first-run tutorial: three guided drops, skippable, shown once ---------- */
+const TUTOR_START = 'Tap anywhere to drop the block.';
+const TUTOR_CHOP = 'Anything hanging over gets chopped off, so line up to keep your width.';
+const tutoring = () => !!G.tutor && G.tutor.drops < 3;   // while true: the dashed outline shows and a clean miss is forgiven
+function setCoach(text, step) {
+  ui.coachText.textContent = text; ui.coach.hidden = false;
+  ui.coach.querySelectorAll('.steps i').forEach((dot, i) => dot.classList.toggle('on', i < step));
+}
+const hideCoach = () => { ui.coach.hidden = true; };
+function tutorialEnd() {                              // finished or skipped: it is not shown again unless you pick How to play
+  G.tutor = null; hideCoach();
+  if (!save.tutorial) { save.tutorial = true; persist(); }
+}
+function tutorialAfterDrop(perfect) {
+  const n = ++G.tutor.drops;
+  if (n === 1) setCoach(perfect ? 'Perfect! Now line up with the dashed outline.' : 'Close! Now line up with the dashed outline.', 1);
+  else if (n === 2) setCoach(perfect ? 'Perfect again! Streaks of perfect drops regrow your block.' : TUTOR_CHOP, 2);
+  else {
+    setCoach('You’ve got it. Stack as high as you can!', 3);
+    const t = G.tutor; setTimeout(() => { if (G.tutor === t) tutorialEnd(); }, 3500);
+  }
+}
+
+function start(fromLevel = 1, daily = null, tutorial = false) {   // fromLevel > 1 is a checkpoint run; daily is the day's run; tutorial replays the guided first run
   sound.unlock(); G.daily = daily; reset(); setMode('play'); syncMeta();
   const lv = PRACTICE ? PRACTICE_LEVEL : fromLevel;   // ?level=N previews a level and never touches your records
   G.startLevel = lv;
   if (lv > 1) { G.score = (lv - 1) * LEVEL_LEN; G.sky = G.score; spawnMover(); syncHud(); }
   ui.banner.classList.remove('show');
+  const firstRun = !save.tutorial && save.games === 0 && save.best === 0;
+  if (!save.tutorial && !firstRun) { save.tutorial = true; persist(); }     // players who already have a history never see it
+  if ((firstRun || tutorial) && lv === 1 && !daily && !PRACTICE) { G.tutor = { drops: 0 }; setCoach(TUTOR_START, 0); }
+  else hideCoach();
 }
 
 function pause() {
@@ -339,7 +366,7 @@ function endDaily() {                                 // a daily run keeps its o
 }
 
 function end({ quit = false } = {}) {                 // quit = the player chose to end the run from the pause screen
-  setMode('over');
+  setMode('over'); G.tutor = null; hideCoach();
   G.shake = REDUCED_MOTION || quit ? 0 : 14;
   if (!quit) { buzz([40, 40, 80]); sound.fail(); }
   if (G.daily) endDaily(); else endRun();
@@ -355,15 +382,18 @@ function drop() {
   const left = Math.max(m.x, t.x), overlap = Math.min(m.x + m.w, t.x + t.w) - left;
   if (overlap <= 0) {                                 // a clean miss
     G.debris.push(chunk(m.x, m.w, row, m.col, m.shine));
+    if (tutoring()) { spawnMover(); syncHud(); setCoach('That one missed. Tap again and line it up.', G.tutor.drops); return; }   // the tutorial forgives a miss
     if (G.saves < 1) { end(); return; }
     G.saves--; G.combo = 0; spawnMover(); syncHud();  // a second chance turns the miss into a retry
     ui.pop.textContent = 'Second chance used'; flashClass(ui.pop, 900); sound.second(); buzz([20, 30, 20]);
     return;
   }
-  if (Math.abs(m.x - t.x) < perfectTolerance()) landPerfect(m, t, row);
+  const perfect = Math.abs(m.x - t.x) < perfectTolerance();
+  if (perfect) landPerfect(m, t, row);
   else landChopped(m, t, row, left, overlap);
   G.blocks.push({ x: m.x, w: m.w, col: m.col, shine: m.shine });
   G.score++; G.drops++; G.landT = 0;
+  if (G.tutor) tutorialAfterDrop(perfect);
   if (G.score % LEVEL_LEN === 0) levelUp();
   syncHud(); spawnMover();
 }
@@ -515,6 +545,12 @@ function drawBlock(x, y, w, col, squash = 1, shine = false, seed = 0) {   // squ
   ctx.restore();
 }
 
+function drawGhost() {                                // tutorial only: a dashed outline where the next block should land
+  const t = topBlock(), mid = mixArr(G.skyNow.top, G.skyNow.bot, 0.5);
+  ctx.save(); ctx.setLineDash([6, 5]); ctx.lineWidth = 2; ctx.strokeStyle = `rgb(${inkFor(mid)})`; ctx.globalAlpha = 0.45;
+  rrect(t.x, rowY(G.blocks.length), t.w, BLOCK_H - 3, 6); ctx.stroke(); ctx.restore();
+}
+
 function swayOf(i, last) {                            // on Wind levels the older blocks sway a little; the top of the tower stays still
   if (REDUCED_MOTION || activeModifier(level()) !== 'Wind') return 0;
   return Math.sin(G.clock * 1.4 + i * 0.5) * 4 * Math.min(1, Math.max(0, (last - i - 2) / 6));
@@ -541,6 +577,7 @@ function render() {
   ctx.setTransform(V.S, 0, 0, V.S, (V.ox + jx) * V.S, jy * V.S);
   const last = G.blocks.length - 1;
   G.blocks.forEach((b, i) => drawBlock(b.x + swayOf(i, last), rowY(i), b.w, b.col, i === last ? landSquash() : 1, b.shine, i));
+  if (G.mode === 'play' && tutoring()) drawGhost();
   if (G.mode === 'play') drawBlock(G.mover.x, rowY(G.blocks.length), G.mover.w, G.mover.col, 1, G.mover.shine, 99);
   for (const d of G.debris) drawBlock(d.x, rowY(d.row) + d.drop, d.w, d.col, 1, d.shine, 7);
   for (const s of G.sparks) { ctx.globalAlpha = Math.min(1, s.life * 2); ctx.fillStyle = s.col; ctx.fillRect(s.x, s.y, 4, 4); }
@@ -557,8 +594,10 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) pause
 ui.pauseBtn.addEventListener('click', pause);
 ui.resume.addEventListener('click', resume);
 ui.endRun.addEventListener('click', () => end({ quit: true }));
-$('title').addEventListener('click', e => { if (!e.target.closest('.toggle, .pill, .seg, .strip')) start(); });
-$('again').addEventListener('click', () => start(1, G.daily));    // a daily run repeats the same daily run
+$('title').addEventListener('click', e => { if (!e.target.closest('.toggle, .pill, .seg, .strip, .link')) start(); });
+$('again').addEventListener('click', () => start(1, G.daily));
+$('howto').addEventListener('click', () => start(1, null, true));      // replay the guided first run
+ui.coachSkip.addEventListener('click', tutorialEnd);    // a daily run repeats the same daily run
 $('menu').addEventListener('click', () => { G.daily = null; setMode('title'); reset({ decor: true }); syncRecords(); syncDailyPill(); });
 document.querySelectorAll('.cp').forEach(el => el.addEventListener('click', () => start(save.checkpoint)));
 
