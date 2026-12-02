@@ -26,6 +26,10 @@
 </div>
 <div id="banner" aria-live="polite"><b id="bt"></b><span id="bs"></span><span id="bm"></span><span id="bc"></span></div>
 <button id="pausebtn" aria-label="Pause"><svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1.5"/><rect x="14" y="5" width="4" height="14" rx="1.5"/></svg></button>
+<div id="coach" hidden>
+  <p id="coachtext"></p>
+  <div class="coachbar"><span class="steps" aria-hidden="true"><i></i><i></i><i></i></span><button id="coachskip" class="link">Skip</button></div>
+</div>
 <p id="hint">Tap anywhere to drop</p>
 
 <section id="title" class="screen">
@@ -57,7 +61,7 @@
   </div>
   <div class="bot">
     <button id="go">Tap to start</button>
-    <p class="lbl">Works offline once loaded</p>
+    <div class="botrow"><span class="lbl">Works offline once loaded</span><button id="howto" class="link">How to play</button></div>
   </div>
 </section>
 

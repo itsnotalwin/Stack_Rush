@@ -30,6 +30,9 @@ Finishing a level earns a medal from its perfect drops: one for clearing it, two
 ## Daily challenge and Wind
 The Daily challenge is a run built from today's UTC date (starting width, pace, and which level gets which twist), so everyone gets the same one with no server. Play as often as you like; your best of the day and a day streak are kept on the device, and "Challenge a friend" shares a link that plays the same run. Daily runs never touch your other records. Wind levels (4, 8, 16...) speed the block up one way and slow it the other. The game steps in fixed 1/240 second steps, so the same taps give the same run on every phone.
 
+## First-run tutorial
+A new player's first run is guided: a coach card walks through three drops, a dashed outline shows where the block should land, and a missed drop is forgiven. It can be skipped, is shown once (players who already have saved progress never see it), and can be replayed with "How to play" on the title screen. The saved flag is `tutorial`.
+
 ## Colour sets, modes and stats
 Pick colour sets on the title screen. Auto follows the sky; the others unlock by reaching levels (Morning 3, Sunset 6, Night 10, Deep night 13), collecting medals (Bronze 6, Silver 14), or earning three medals on 6 levels (Shiny gold). Set `UNLOCK_ALL = true` in `sets.js` to open them all. Modes: Classic, Zen (constant speed, no twists, own best score, nothing counts toward levels or medals) and Hard (starts with a narrow tower). The Stats screen shows your totals, a medal tile for each level, and lets you copy or restore a save code.
 

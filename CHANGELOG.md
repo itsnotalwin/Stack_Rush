@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.6
+- First-run tutorial: three guided drops with a coach card, a dashed outline showing where the block should land, and a forgiven miss. Skippable, shown once, and only to players with no history. "How to play" on the title screen replays it.
+
 ## 1.5.1
 - Balance pass, tuned with simulated runs at five skill levels: the block speeds up faster at higher levels and tops out higher (760), the perfect window is a little tighter at speed, so experts now eventually lose instead of playing forever.
 - A second chance is earned by a streak of 6 perfect drops (was 10), so casual players meet it too.
